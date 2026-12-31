@@ -47,6 +47,7 @@ Use this contract to reduce output variance across models and harnesses.
 - Mark unverifiable claims as `[NEEDS INVESTIGATION]`. Target **at least 1 per content page** — flag architectural decisions you inferred rather than directly observed in code. A wiki with zero `[NEEDS INVESTIGATION]` markers is almost certainly overconfident.
 - Include **all 7 required sections** on every content page (not 00-index.md): `TL;DR` · `Relevant Source Files` · architecture diagram · `Key Concepts` table · detailed prose with citations · `Cross-references` · `Active Development Areas`.
 - The index page (`00-index.md`) is navigation-only — it does **not** require TL;DR, citations, or diagrams.
+- Validate every Mermaid diagram with `scripts/validate_diagrams.py <wiki_dir>` after assembly, and loop fix-and-revalidate until exit 0 (max 3 iterations). Report honestly if validation was skipped or diagrams still fail.
 
 **SHOULD**
 - Install optional Python dependencies for better structural analysis: `pip install -r scripts/requirements.txt`.
@@ -216,6 +217,38 @@ wiki/
     └── diagrams/             (exported Mermaid if requested)
 ```
 
+### Phase 4.5 — Diagram Validation Loop
+
+Diagrams that fail to parse render as blank/broken in CLion, GitHub, and
+other viewers — and a parse error in one diagram hides every error behind
+it. Before declaring the wiki complete, run:
+
+```bash
+python scripts/validate_diagrams.py wiki/
+```
+
+Exit codes: `0` = all diagrams parse; `1` = at least one failed; `2` =
+validation skipped (node/npm unavailable or install failed). The script
+installs `mermaid@11` + `jsdom` once into `~/.cache/codebase-onboarding/`
+and reuses the cache, so repeat runs are fast.
+
+**Loop:** while the exit code is `1`, read the reported file, diagram
+number, and offending line; fix the diagram; re-run. Repeat up to 3
+iterations. If diagrams still fail after 3 iterations, or validation was
+skipped (exit `2`), say so plainly in your summary — never claim the
+diagrams are valid without a passing run.
+
+Common failure modes this catches:
+
+- **`;` inside sequence-diagram message text** — semicolons are statement
+  separators in the Mermaid grammar and break parsing. Use commas or
+  "and" instead: `MR->>MC: clear(), add(uri), play()`.
+- **Bare-quoted subgraphs** — `subgraph "Title"` fails on older Mermaid
+  versions; use the ID form `subgraph ID["Title"]`.
+- **Undeclared participants / IDs with spaces or hyphens** — declare
+  participants with aliases: `participant MAIR as mpd-airplay`, then use
+  the ID `MAIR` in messages and `Note over MAIR:`.
+
 ## Core Principles — Read These
 
 These are non-negotiable quality standards:
@@ -275,9 +308,10 @@ Install everything: `pip install -r scripts/requirements.txt`
 |------|----------------|------------|
 | `tokei` or `scc` | Accurate LOC stats with proper comment handling across all languages | Rough estimate from file sizes |
 | `git` | Hotspot detection, contributor mapping, code ownership | No git insights section |
+| `node` + `npm` | Mermaid parse validation via `scripts/validate_diagrams.py` (Phase 4.5) | Validation skipped (exit 2) and reported as a limitation |
 
 **Not required:**
-- Mermaid CLI (`mmdc`) — diagrams are output as Mermaid source; rendering is the viewer's job
+- Mermaid CLI (`mmdc`) — diagrams are output as Mermaid source; rendering is the viewer's job. Parse validation (Phase 4.5) is separate from rendering and uses `node`/`npm` instead.
 - Language toolchains (cargo, npm, pip) — the analyzer reads manifests directly via proper parsers (JSON, TOML, XML)
 - `ripgrep`, `jq`, `tree` — the script handles search and formatting internally
 
@@ -285,6 +319,8 @@ Install everything: `pip install -r scripts/requirements.txt`
 
 - **`scripts/analyze.py`** — Automated codebase reconnaissance. Produces a JSON report with file discovery, language stats, manifest parsing, framework detection, AST-based code structure, PageRank importance ranking, and git insights. All dependencies optional with graceful degradation.
 - **`scripts/eval.py`** — Quality evaluator for comparing onboarding-doc outputs across multiple LLM/harness runs. Scores structure, citation coverage, diagrams/tables, completeness, and cross-run consistency.
+- **`scripts/validate_diagrams.py`** — Validates every Mermaid block in a wiki directory with the real Mermaid parser (Node + `mermaid@11` + `jsdom`, cached under `~/.cache/codebase-onboarding/`). Exit 0 = all parse, 1 = failures to fix, 2 = skipped (node/npm missing). Run in the Phase 4.5 loop.
+- **`scripts/validate_diagrams.mjs`** — Node engine behind `validate_diagrams.py`; parses each ```` ```mermaid ```` block headlessly and reports the file, diagram number, and offending line.
 - **`scripts/requirements.txt`** — Python dependencies for analyze.py. Install with `pip install -r scripts/requirements.txt`.
 
 ## File Reference
@@ -296,4 +332,6 @@ Install everything: `pip install -r scripts/requirements.txt`
 | `references/language-guides.md` | Language-specific analysis patterns | When analyzing unfamiliar language/framework |
 | `scripts/analyze.py` | Automated codebase reconnaissance | Phase 1, when repo is on local filesystem |
 | `scripts/eval.py` | Evaluate run-to-run documentation quality and consistency | After generating outputs from multiple LLM/harness runs |
+| `scripts/validate_diagrams.py` | Parse-validate all Mermaid diagrams in a wiki directory | Phase 4.5, after assembly |
+| `scripts/validate_diagrams.mjs` | Node engine for `validate_diagrams.py` | Do not run directly; invoked by the wrapper |
 | `scripts/requirements.txt` | Python dependencies for scripts | Setup |
